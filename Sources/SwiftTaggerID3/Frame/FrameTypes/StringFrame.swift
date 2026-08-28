@@ -824,7 +824,7 @@ extension Tag {
     ///
     /// This value is derived from the file data, and since SwiftTagger doesn't support editing anything other than metadata, it cannot be set to another value.
     public var length: Int {
-        return Tag.duration
+        return self.duration
     }
 
     /// TotalMovements getter-setter. This is a non-standard, iTunes non-standard frame

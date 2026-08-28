@@ -207,7 +207,7 @@ extension Tag {
                 }
                 // handle last
                 if let lastChapter = newValue.sorted(by: {$0.startTime < $1.startTime}).last {
-                    let endTime = Tag.duration
+                    let endTime = self.duration
                     let elementID = "ch\(lastChapter.startTime)"
                     elementIDs.append(elementID)
                     var embeddedSubFramesTag = Tag(version: self.version)

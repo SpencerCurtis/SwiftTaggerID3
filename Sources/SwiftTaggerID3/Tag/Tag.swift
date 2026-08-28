@@ -20,7 +20,16 @@ public struct Tag {
     public var frames: [FrameKey: Frame]
     var version: Version = .v2_4
     var size: Int
-    static var duration: Int = 0
+
+    /// Duration of the file this tag was parsed from, in milliseconds.
+    ///
+    /// Per-instance, not static. It used to be `static var duration`, written by
+    /// `init(mp3File:)` so the `length` and chapter accessors below could read it back —
+    /// which meant it held whatever the MOST RECENT Tag anywhere in the process had parsed.
+    /// That is wrong even single-threaded (parse A, parse B, read A's `length`, get B's
+    /// duration), and Thread Sanitizer reported it as a data race between two files being
+    /// read on separate GCD workers.
+    var duration: Int = 0
     var location: URL
     
     /// Instantiate a tag by parsing from MP3 file data
@@ -28,7 +37,7 @@ public struct Tag {
     @available(OSX 10.12, iOS 12.0, *)
     public init(mp3File: Mp3File) throws {
         self.location = mp3File.location
-        Tag.duration = mp3File.duration
+        self.duration = mp3File.duration
         // get the file data as a subsequence. As the data is parsed when reading a tag, it will be extracted from the subsequence, leaving the remainder instact to continue parsing
         var remainder: Data.SubSequence = mp3File.data[
             mp3File.data.startIndex ..< mp3File.data.endIndex]
