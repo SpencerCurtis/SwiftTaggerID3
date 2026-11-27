@@ -94,7 +94,10 @@ extension Array where Element == String {
         return infoArray
     }
     
-    // NOTE: This will produce a numeric code wrapped in parentheses, which is in keeping with the spec, but a lot of metadata reading apps won't extrapolate from the numeric code to a genre type
+    // NOTE: A genre is written by name, as `encodeNonParentheticalGenreStrings` writes it
+    // for version 2.4. This used to write the bare numeric code, "17" for Rock, which is
+    // not the "(17)" these versions ask for, and Finder, Spotlight and other readers
+    // showed the number.
     func encodeGenreParentheticalStrings(_ encoding: String.Encoding) -> Data {
         var newArray: [String] = []
         for item in self {
@@ -102,13 +105,12 @@ extension Array where Element == String {
             if item != "" {
                 // see if the item represents a genreType
                 if let genreType = GenreType(rawValue: item) {
-                    // if it does, append the code in parens to the return array
                     if genreType == .Remix {
                         newArray.append("(RX)")
                     } else if genreType == .Cover {
                         newArray.append("(CR)")
                     } else {
-                        newArray.append(String(genreType.code))
+                        newArray.append(item)
                     }
                 } else {
                     // otherwise just append the string to the array

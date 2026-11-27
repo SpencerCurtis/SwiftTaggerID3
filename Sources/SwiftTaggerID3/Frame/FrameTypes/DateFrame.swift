@@ -91,6 +91,12 @@ class DateFrame: Frame {
     // needs to be in ISO-8601 format
     var timeStamp: Date?
 
+    /// The frame's text as it was read from a file or set through a timestamp
+    /// accessor. It is what goes back into the file: a timestamp rebuilt from
+    /// `timeStamp` gains a time and a zone it never had ("2025" comes back as
+    /// "2025-01-01T00:00:00Z"), and one `timeStamp` couldn't hold is lost.
+    var text: String?
+
     /// Decode the contents of a date frame being read from a file
     /// - Parameters:
     ///   - contents: the frame `Data` being decoded
@@ -112,6 +118,7 @@ class DateFrame: Frame {
         guard let dateString = dateString else {
             throw FrameError.InvalidDateString
         }
+        self.text = dateString.trimmingCharacters(in: CharacterSet(charactersIn: "\0"))
         
         // assumes frame contents are spec-compliant, 4-characters, DDMM string
         if identifier == .date {
@@ -144,7 +151,14 @@ class DateFrame: Frame {
     override var contentData: Data {
         var data = Data()
         // append encoding byte
-        
+
+        if let text = textForVersion {
+            let encoding = String.Encoding(string: text)
+            data.append(encoding.encodingByte)
+            data.append(text.attemptStringEncoding(encoding))
+            return data
+        }
+
         if let date = timeStamp {
             let formatter = ISO8601DateFormatter()
             formatter.formatOptions = [.withInternetDateTime]
@@ -178,7 +192,50 @@ class DateFrame: Frame {
         return data
     }
     
+    /// The text to write for the version the frame is being encoded in, or nil when
+    /// `timeStamp` has to be formatted instead, as it is for a frame built from a `Date`.
+    ///
+    /// A year, date or time frame of ID3v2.2 and v2.3 is four digits. An original
+    /// release year there is the first four of a longer timestamp. A v2.4 timestamp
+    /// starts with a year and is written whole, whatever precision it stops at.
+    private var textForVersion: String? {
+        guard let text = text, !text.isEmpty else { return nil }
+        let startsWithYear = text.count >= 4 && text.prefix(4).allSatisfy { $0.isASCII && $0.isNumber }
+
+        switch (self.version, self.identifier) {
+            case (.v2_2, .year), (.v2_3, .year), (.v2_2, .date), (.v2_3, .date), (.v2_2, .time), (.v2_3, .time):
+                return text.count == 4 && startsWithYear ? text : nil
+            case (.v2_2, .originalReleaseDateTime), (.v2_3, .originalReleaseDateTime):
+                return startsWithYear ? String(text.prefix(4)) : nil
+            case (.v2_2, _), (.v2_3, _):
+                return text
+            case (.v2_4, _):
+                return startsWithYear ? text : nil
+        }
+    }
+
     // MARK: - Frame Building
+    /// Initialize a date frame holding text as an ID3 tag keeps it: a timestamp of
+    /// any precision in v2.4, or the four digits of a v2.2 or v2.3 year, date or time.
+    init(_ identifier: FrameIdentifier,
+         version: Version,
+         text: String) {
+        self.text = text
+        if identifier == .date {
+            self.timeStamp = try? text.dateFromDDMMString()
+        } else if identifier == .time {
+            self.timeStamp = try? text.timefromHHMMString()
+        } else if text.count == 4 {
+            self.timeStamp = try? text.yearFromYYYYString()
+        } else {
+            self.timeStamp = text.attemptDateFromString()
+        }
+        super.init(identifier: identifier,
+                   version: version,
+                   size: 1 + text.encodedISOLatin1.count,
+                   flags: version.defaultFlags)
+    }
+
     /// Initialize a date frame for writing to file
     /// - Parameters:
     ///   - layout: the frame layout
@@ -267,6 +324,76 @@ extension Tag {
         set(dateFrame: id, timeStamp: timeStamp)
     }
     
+    private func text(ofDateFrame identifier: FrameIdentifier) -> String? {
+        guard let text = (self.frames[identifier.frameKey] as? DateFrame)?.text, !text.isEmpty else {
+            return nil
+        }
+        return text
+    }
+
+    private mutating func set(dateFrame identifier: FrameIdentifier,
+                              text: String?) {
+        if let text = text {
+            self.frames[identifier.frameKey] = DateFrame(identifier,
+                                                         version: self.version,
+                                                         text: text)
+        } else {
+            self.frames[identifier.frameKey] = nil
+        }
+    }
+
+    /// The date of the recording as the tag holds it: an ID3 timestamp of whatever
+    /// precision, "2025", "2025-03" or "2025-03-05", with a time after it when there
+    /// is one. It is text, so no calendar or time zone comes between the file and
+    /// the caller.
+    ///
+    /// v2.4: the recording time (`TDRC`) frame.
+    /// v2.2, v2.3: the year (`TYE/TYER`) frame, with the date (`TDA/TDAT`) frame for a
+    /// month and day and the time (`TIM/TIME`) frame for an hour and minute. This is
+    /// the mapping TagLib and mutagen make between the versions.
+    public var recordingTimestamp: String? {
+        get {
+            switch self.version {
+                case .v2_2, .v2_3:
+                    guard let year = text(ofDateFrame: .year), year.count == 4 else {
+                        return nil
+                    }
+                    guard let date = text(ofDateFrame: .date), date.count == 4 else {
+                        return year
+                    }
+                    let day = "\(year)-\(date.suffix(2))-\(date.prefix(2))"
+                    guard let time = text(ofDateFrame: .time), time.count == 4 else {
+                        return day
+                    }
+                    return "\(day)T\(time.prefix(2)):\(time.suffix(2))"
+                case .v2_4:
+                    return text(ofDateFrame: .recordingDateTime)
+            }
+        }
+        set {
+            switch self.version {
+                case .v2_2, .v2_3:
+                    let stamp = Array(newValue ?? "")
+                    let hasDay = stamp.count >= 10 && stamp[4] == "-" && stamp[7] == "-"
+                    let hasTime = hasDay && stamp.count >= 16 && stamp[10] == "T" && stamp[13] == ":"
+                    set(dateFrame: .year,
+                        text: stamp.count >= 4 ? String(stamp[0..<4]) : nil)
+                    set(dateFrame: .date,
+                        text: hasDay ? String(stamp[8..<10] + stamp[5..<7]) : nil)
+                    set(dateFrame: .time,
+                        text: hasTime ? String(stamp[11..<13] + stamp[14..<16]) : nil)
+                case .v2_4:
+                    set(dateFrame: .recordingDateTime, text: newValue)
+            }
+        }
+    }
+
+    /// The release time (`TDRL`) as the tag holds it. Version 2.4 only.
+    public var releaseTimestamp: String? {
+        guard self.version == .v2_4 else { return nil }
+        return text(ofDateFrame: .releaseDateTime)
+    }
+
     /// v2.4: releaseDate (`TDRL`) frame.
     /// v2.2, v2.3: date (`TDA/TDAT`) frame for DDMM values, time (`TIM/TIME`) frame for HHMM values, and year (`TYE/TYER`) frame for YYYY value
     public var releaseDateTime: Date? {

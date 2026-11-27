@@ -18,7 +18,8 @@ public struct Tag {
      ID3v2 size             4 * %0xxxxxxx -- 4 bytes (Synchsafe Uint32)
      */
     public var frames: [FrameKey: Frame]
-    var version: Version = .v2_4
+    /// The ID3 version the tag was read as, or created for.
+    public internal(set) var version: Version = .v2_4
     var size: Int
 
     /// Duration of the file this tag was parsed from, in milliseconds.
