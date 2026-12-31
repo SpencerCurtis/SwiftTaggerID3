@@ -153,4 +153,38 @@ class SwiftTaggerID3_ComplexTypesFrame_Tests: XCTestCase {
         XCTAssertNil(output.frames.first(where: {$0.key == .mediaType}))
         XCTAssertNil(output.frames.first(where: {$0.key == .fileType}))
     }
+
+    // MARK: - Unbalanced parentheses
+
+    /// Decodes text the way a tag's genre frame is decoded when its file is read.
+    private func genreContent(_ text: String, version: Version = .v2_3) throws -> [String] {
+        let payload = Data([0]) + text.encodedISOLatin1
+        let frame = try ComplexTypesFrame(identifier: .genre,
+                                          version: version,
+                                          size: payload.count,
+                                          flags: version.defaultFlags,
+                                          payload: payload)
+        return frame.contentArray.filter { $0 != "" }
+    }
+
+    func testGenreEndingInOpenParen() throws {
+        XCTAssertEqual(try genreContent("Rock ("), ["Rock ("])
+        XCTAssertEqual(try genreContent("Rock (", version: .v2_2), ["Rock ("])
+        XCTAssertEqual(try genreContent("Rock (("), ["Rock ("])
+        XCTAssertEqual(try genreContent("("), ["("])
+        XCTAssertEqual(try genreContent("(17)("), ["Rock"])
+    }
+
+    func testGenreWithSeveralDoubleParens() throws {
+        XCTAssertEqual(try genreContent("A ((B) ((C)"), ["A (B)", " (C)"])
+        XCTAssertEqual(try genreContent("(17)((I think)(0)((maybe)"),
+                       ["Rock", "(I think)", "Blues", "(maybe)"])
+    }
+
+    func testGenreWithBalancedParens() throws {
+        XCTAssertEqual(try genreContent("Rock"), ["Rock"])
+        XCTAssertEqual(try genreContent("(17)"), ["Rock"])
+        XCTAssertEqual(try genreContent("(17)Slow"), ["Rock", "Slow"])
+        XCTAssertEqual(try genreContent("(17)((I think)"), ["Rock", "(I think)"])
+    }
 }

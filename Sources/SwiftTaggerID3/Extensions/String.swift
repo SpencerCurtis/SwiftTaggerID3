@@ -163,31 +163,28 @@ extension String {
         }
     }
     
-    fileprivate func parse(_ stringComponents: inout [String]) {
-        // take it one component at a time
-        for (index, value) in stringComponents.enumerated() {
-            // for any component except the first one, if it's empty, it means we removed a double-paren
-            if index != 0 && value == "" {
-
-                // find the previous and next components and make a range of them
-                let previous = stringComponents.index(before: index)
-                let next = stringComponents.index(after: index)
-                let rangeToReplace = previous...next
-
-                // replace the open paren because it's a double-paren situation
-                stringComponents[next].insert("(", at: stringComponents[next].startIndex)
-
-                // join the previous and next components
-                let componentsToJoin = [stringComponents[previous], stringComponents[next]]
-                let joinedComponents = [componentsToJoin.joined()]
-
-                // replace the separate components with the joined components
-                stringComponents.replaceSubrange(rangeToReplace, with: joinedComponents)
-
-                // remove all the empty components
-                stringComponents.removeAll(where: {$0 == ""})
+    /// Put back the open parens that splitting on "(" took out of the text itself.
+    /// An empty component after the first is a double-paren, which stands for one literal
+    /// open paren, unless it's the last: then the string ends in an open paren.
+    fileprivate func joiningLiteralParens(_ stringComponents: [String]) -> [String] {
+        var joined = Array(stringComponents.prefix(1))
+        var index = 1
+        while index < stringComponents.count {
+            let component = stringComponents[index]
+            let previous = joined.count - 1
+            if component != "" {
+                joined.append(component)
+            } else if index + 1 < stringComponents.count {
+                // the component after a double-paren belongs to the same text
+                index += 1
+                joined[previous] += "(" + stringComponents[index]
+            } else if !joined[previous].contains(")") {
+                // keep an open paren that ends plain text, and drop one left after a code
+                joined[previous] += "("
             }
+            index += 1
         }
+        return joined
     }
     
     /// parse the parentheses out of version 2.2 and 2.3 strings (Genre and MediaType frames)
@@ -196,8 +193,7 @@ extension String {
         // separate the components into an array using the open paren as a separator
         // this will remove the open parens from parenthetical comments as well as the codes
         // so we'll have to replace those when we spot a double-paren that denotes a parenthetical freeform comment
-        var stringComponents = self.components(separatedBy: "(")
-        parse(&stringComponents)
+        let stringComponents = joiningLiteralParens(self.components(separatedBy: "("))
 
         var refinedComponents: [String] = []
         refine(stringComponents, &refinedComponents)
