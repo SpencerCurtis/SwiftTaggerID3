@@ -88,7 +88,11 @@ class ComplexTypesFrame: Frame {
                 // extract the full string
                 if let unparsedString = data.extractNullTerminatedString(encoding) {
                     // parse out the parentheses and return the array of parsed strings
-                    parsedArray = unparsedString.parseParentheticalString()
+                    if identifier == .genre {
+                        parsedArray = unparsedString.parseParentheticalString(where: \.isGenreReference)
+                    } else {
+                        parsedArray = unparsedString.parseParentheticalString()
+                    }
                 }
             case .v2_4:
                 while !data.isEmpty,

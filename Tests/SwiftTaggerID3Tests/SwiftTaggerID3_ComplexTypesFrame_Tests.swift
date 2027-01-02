@@ -170,15 +170,15 @@ class SwiftTaggerID3_ComplexTypesFrame_Tests: XCTestCase {
     func testGenreEndingInOpenParen() throws {
         XCTAssertEqual(try genreContent("Rock ("), ["Rock ("])
         XCTAssertEqual(try genreContent("Rock (", version: .v2_2), ["Rock ("])
-        XCTAssertEqual(try genreContent("Rock (("), ["Rock ("])
+        XCTAssertEqual(try genreContent("Rock (("), ["Rock (("])
         XCTAssertEqual(try genreContent("("), ["("])
         XCTAssertEqual(try genreContent("(17)("), ["Rock"])
     }
 
     func testGenreWithSeveralDoubleParens() throws {
-        XCTAssertEqual(try genreContent("A ((B) ((C)"), ["A (B)", " (C)"])
+        XCTAssertEqual(try genreContent("A ((B) ((C)"), ["A ((B) ((C)"])
         XCTAssertEqual(try genreContent("(17)((I think)(0)((maybe)"),
-                       ["Rock", "(I think)", "Blues", "(maybe)"])
+                       ["Rock", "(I think)(0)((maybe)"])
     }
 
     func testGenreWithBalancedParens() throws {
@@ -186,5 +186,51 @@ class SwiftTaggerID3_ComplexTypesFrame_Tests: XCTestCase {
         XCTAssertEqual(try genreContent("(17)"), ["Rock"])
         XCTAssertEqual(try genreContent("(17)Slow"), ["Rock", "Slow"])
         XCTAssertEqual(try genreContent("(17)((I think)"), ["Rock", "(I think)"])
+    }
+
+    /// Codes only count at the start. Anything after them is text, parentheses and all.
+    func testGenreTextKeepsItsParens() throws {
+        XCTAssertEqual(try genreContent("Rock (Live)"), ["Rock (Live)"])
+        XCTAssertEqual(try genreContent("Rock (Live)", version: .v2_2), ["Rock (Live)"])
+        XCTAssertEqual(try genreContent("Hits (80) Mix"), ["Hits (80) Mix"])
+        XCTAssertEqual(try genreContent("(17)Rock (Live)"), ["Rock", "Rock (Live)"])
+        XCTAssertEqual(try genreContent("(Live)"), ["(Live)"])
+        XCTAssertEqual(try genreContent("(17"), ["(17"])
+    }
+
+    func testGenreReferences() throws {
+        XCTAssertEqual(try genreContent("(17)(0)"), ["Rock", "Blues"])
+        XCTAssertEqual(try genreContent("(RX)(CR)"), ["Remix", "Cover"])
+        XCTAssertEqual(try genreContent("(Rock)"), ["Rock"])
+    }
+
+    /// Adding artwork rewrites the whole tag, so a genre has to come back out as it went in.
+    func testRewritingAGenreKeepsIt() throws {
+        func rewritten(_ text: String) throws -> String {
+            let frame = ComplexTypesFrame(.genre, version: .v2_3, contentArray: try genreContent(text))
+            XCTAssertEqual(frame.size, frame.contentData.count)
+            return String(decoding: frame.contentData.dropFirst(), as: UTF8.self)
+        }
+        for text in ["Rock (Live)", "(17)Slow", "(17)(0)", "(17)((I think)", "(RX)", "(Live)", "((17)", "Rock"] {
+            XCTAssertEqual(try rewritten(text), text)
+        }
+        // on its own, a genre is written by name
+        XCTAssertEqual(try rewritten("(17)"), "Rock")
+    }
+
+    func testEveryGenreKeepsItsTextWhenWritten() throws {
+        for genre in GenreType.allCases where genre != .none {
+            for version in [Version.v2_2, .v2_3] {
+                let frame = ComplexTypesFrame(.genre, version: version, contentArray: [genre.rawValue, "Text (Live)"])
+                let text = String(decoding: frame.contentData.dropFirst(), as: UTF8.self)
+                XCTAssertEqual(try genreContent(text, version: version), [genre.rawValue, "Text (Live)"])
+            }
+        }
+    }
+
+    func testMediaTypeKeepsItsCodeAndText() {
+        XCTAssertEqual("(MC) with four channels".parseParentheticalString(), ["MC", " with four channels"])
+        XCTAssertEqual("(VID/PAL)".parseParentheticalString(), ["VID/PAL"])
+        XCTAssertEqual("Vinyl (12 inch)".parseParentheticalString(), ["Vinyl (12 inch)"])
     }
 }

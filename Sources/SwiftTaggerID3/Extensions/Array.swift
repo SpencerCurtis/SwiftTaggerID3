@@ -94,35 +94,30 @@ extension Array where Element == String {
         return infoArray
     }
     
-    // NOTE: A genre is written by name, as `encodeNonParentheticalGenreStrings` writes it
-    // for version 2.4. This used to write the bare numeric code, "17" for Rock, which is
-    // not the "(17)" these versions ask for, and Finder, Spotlight and other readers
-    // showed the number.
+    // NOTE: A genre on its own is written by name, as `encodeNonParentheticalGenreStrings`
+    // writes it for version 2.4: Finder, Spotlight and other readers show a code as its
+    // number. Next to another genre or text it has to be a reference, "(17)Slow". By name
+    // the two ran together, and "RockSlow" was what the file then held.
     func encodeGenreParentheticalStrings(_ encoding: String.Encoding) -> Data {
-        var newArray: [String] = []
-        for item in self {
-            // get rid of the empty strings
-            if item != "" {
-                // see if the item represents a genreType
-                if let genreType = GenreType(rawValue: item) {
-                    if genreType == .Remix {
-                        newArray.append("(RX)")
-                    } else if genreType == .Cover {
-                        newArray.append("(CR)")
-                    } else {
-                        newArray.append(item)
-                    }
+        let items = filter { $0 != "" }
+        var written = ""
+        for item in items {
+            if let genreType = GenreType(rawValue: item) {
+                if genreType == .Remix {
+                    written += "(RX)"
+                } else if genreType == .Cover {
+                    written += "(CR)"
                 } else {
-                    // otherwise just append the string to the array
-                    newArray.append(item)
+                    written += items.count == 1 ? item : "(\(genreType.code))"
                 }
+            } else if item.hasPrefix("("), items.count > 1 || item.parseParentheticalString(where: \.isGenreReference) != [item] {
+                // text that would read as a reference has its first paren doubled
+                written += "(" + item
+            } else {
+                written += item
             }
         }
-        var data = Data()
-        for item in newArray {
-            data.append(item.attemptStringEncoding(encoding))
-        }
-        return data
+        return written.attemptStringEncoding(encoding)
     }
     
     func encodeNonParentheticalGenreStrings(_ encoding: String.Encoding) -> Data {

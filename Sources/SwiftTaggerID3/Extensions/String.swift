@@ -131,74 +131,38 @@ extension String {
         return dateComponents.date
     }
         
-    fileprivate func refine(_ stringComponents: [String], _ refinedComponents: inout [String]) {
-        for component in stringComponents {
-            if !component.contains(")") {
-                refinedComponents.append(component)
-
-            // find the close parens and parse them out
-            } else if component.contains(")") {
-                var separatedComponents = component.components(separatedBy: ")")
-
-                // remove the empty elements
-                separatedComponents.removeAll(where: {$0 == ""})
-
-                // find the elements where there is an unterminated open paren now
-                for (index, value) in separatedComponents.enumerated() {
-                    if value.contains("(") {
-
-                        // append a close paren to the string containing the open paren
-                        var valueToChange = value
-                        valueToChange.append(")")
-
-                        // replace the string containing the unterminated open paren with the new string
-                        separatedComponents.remove(at: index)
-                        separatedComponents.insert(valueToChange, at: index)
-                    }
-                }
-
-                // append the fixed components to the array
-                refinedComponents.append(contentsOf: separatedComponents)
-            }
+    /// The parts of a version 2.2 or 2.3 string for `ComplexTypesFrame`: the references in
+    /// parentheses it starts with, such as "17" from "(17)Slow", and then its text as written.
+    /// Parentheses after the references are part of the text, as in "Rock (Live)". Text that
+    /// starts with one after them doubles it: "(17)((I think)".
+    /// - Parameter isReference: Whether what a leading pair of parentheses holds is a
+    /// reference. The first that isn't starts the text.
+    func parseParentheticalString(where isReference: (String) -> Bool = { _ in true }) -> [String] {
+        var parts: [String] = []
+        var text = self[...]
+        while text.hasPrefix("("), !text.hasPrefix("(("), let close = text.firstIndex(of: ")") {
+            let reference = String(text[text.index(after: text.startIndex)..<close])
+            guard isReference(reference) else { break }
+            parts.append(reference)
+            text = text[text.index(after: close)...]
         }
-    }
-    
-    /// Put back the open parens that splitting on "(" took out of the text itself.
-    /// An empty component after the first is a double-paren, which stands for one literal
-    /// open paren, unless it's the last: then the string ends in an open paren.
-    fileprivate func joiningLiteralParens(_ stringComponents: [String]) -> [String] {
-        var joined = Array(stringComponents.prefix(1))
-        var index = 1
-        while index < stringComponents.count {
-            let component = stringComponents[index]
-            let previous = joined.count - 1
-            if component != "" {
-                joined.append(component)
-            } else if index + 1 < stringComponents.count {
-                // the component after a double-paren belongs to the same text
-                index += 1
-                joined[previous] += "(" + stringComponents[index]
-            } else if !joined[previous].contains(")") {
-                // keep an open paren that ends plain text, and drop one left after a code
-                joined[previous] += "("
-            }
-            index += 1
-        }
-        return joined
-    }
-    
-    /// parse the parentheses out of version 2.2 and 2.3 strings (Genre and MediaType frames)
-    /// for PresetOptionsFrame
-    func parseParentheticalString() -> [String] {
-        // separate the components into an array using the open paren as a separator
-        // this will remove the open parens from parenthetical comments as well as the codes
-        // so we'll have to replace those when we spot a double-paren that denotes a parenthetical freeform comment
-        let stringComponents = joiningLiteralParens(self.components(separatedBy: "("))
 
-        var refinedComponents: [String] = []
-        refine(stringComponents, &refinedComponents)
-        // return the array
-        return refinedComponents
+        if text.hasPrefix("((") {
+            text.removeFirst()
+        } else if text == "(", !parts.isEmpty {
+            // left over after a reference, and no text of its own
+            text = ""
+        }
+        if !text.isEmpty {
+            parts.append(String(text))
+        }
+        return parts
+    }
+
+    /// Whether this is what a genre reference holds: an ID3v1 number, RX or CR. Some
+    /// taggers put a genre's name there.
+    var isGenreReference: Bool {
+        Int(self) != nil || self == "RX" || self == "CR" || GenreType(rawValue: self) != nil
     }
 
 }
